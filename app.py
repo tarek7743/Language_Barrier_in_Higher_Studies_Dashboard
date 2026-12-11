@@ -6,24 +6,31 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from charts import (
     challenge_bar, challenge_heatmap, mention_table, proficiency_donut,
-    rating_distribution, response_timeline, theme_lollipop,
+    profile_treemap, rating_distribution, theme_lollipop,
 )
 
 st.set_page_config(page_title="Language Barriers in Higher Education",
-                   page_icon="📊", layout="wide")
+                   page_icon="📊", layout="wide",
+                   initial_sidebar_state="expanded")
 MIN_GROUP_SIZE = 5
 CHART_CONFIG = {"displayModeBar": False, "scrollZoom": False}
 
 st.html("""
 <style>
-.stMainBlockContainer {max-width: 90rem; padding-top: 2.1rem;}
-.survey-heading {border-radius: 1rem; background: #132e49; color: #fff;
-                 padding: 1.35rem 1.55rem; margin-bottom: .2rem;}
-.survey-heading h1 {font-size: clamp(1.5rem, 3vw, 2.25rem); margin: 0;
-                    line-height: 1.2; color: #fff; padding: 0;}
-.survey-heading p {color: #D5E3EF; margin: .4rem 0 0; font-size: .87rem;}
-[data-testid="stMetric"] {background: #FFFFFF;}
-.stMain [data-testid="stVerticalBlockBorderWrapper"] {border-radius: .85rem;}
+.stMainBlockContainer {max-width: 91rem; padding-top: 2.35rem;
+                       padding-left: clamp(1rem, 3vw, 2.8rem);
+                       padding-right: clamp(1rem, 3vw, 2.8rem);}
+.survey-heading {border-radius: 1.05rem; padding: 1.55rem clamp(1rem, 3vw, 2rem);
+                 background: linear-gradient(112deg,#132C47 0%,#17436B 68%,#176A70 100%);
+                 margin-bottom: .55rem;}
+.survey-heading h1 {font-size: clamp(1.45rem, 3vw, 2.35rem); margin: 0;
+                    line-height: 1.16; color: #fff; padding: 0; letter-spacing: -.025em;}
+.survey-heading p {color: #DDECF7; margin: .45rem 0 0; font-size: .87rem;}
+.stMain [data-testid="stMetric"] {background: #FFFFFF; border-radius: .85rem;}
+.stMain [data-testid="stMetricValue"] {font-size: clamp(1.38rem,2.4vw,2rem);}
+.stMain [data-testid="stVerticalBlockBorderWrapper"] {border-radius: .9rem;}
+.stMain [data-testid="stDataFrame"] {border-radius: .65rem; overflow: hidden;}
+[data-testid="stSidebar"] [data-testid="stExpander"] {margin-top: .2rem;}
 </style>
 <div class="survey-heading">
   <h1>Language Barriers in Higher Education</h1>
@@ -60,83 +67,112 @@ question_short = {
 def unique_options(primary, extra):
     return list(dict.fromkeys([*primary, *extra]))
 
-def reset_filters():
-    for key in list(st.session_state.keys()):
-        if key.startswith("survey_filter_"):
-            del st.session_state[key]
+filter_labels = {
+    **profiles,
+    "q6": "English challenges",
+    **{key: f"{key.upper()} · {label}" for key, label in question_short.items()},
+    **theme_labels,
+}
+filter_options = {
+    **{key: unique_options(values, ["Other", "Unanswered"])
+       for key, values in data["options"].items()},
+    "q6": unique_options(data["challenges"], ["Other", "Unanswered"]),
+    **{key: ["1", "2", "3", "4", "5", "Unanswered"] for key in questions},
+    **{key: unique_options(values, ["Other / no keyword match", "Unanswered"])
+       for key, values in data["theme_options"].items()},
+}
 
-dates = pd.to_datetime(responses.loc[responses["date"].ne(""), "date"])
-date_bounds = (dates.min().date(), dates.max().date()) if len(dates) else None
-selected_dates = None
-choices = {}
+def build_option_masks(frame, options):
+    masks = {}
+    for key, labels in options.items():
+        column = frame[key]
+        if key in ("q6", "q19", "q20"):
+            masks[key] = {label: column.map(lambda values: label in values) for label in labels}
+        else:
+            values = column.astype("string").fillna("Unanswered")
+            masks[key] = {label: values.eq(label) for label in labels}
+    return masks
+
+option_masks = build_option_masks(responses, filter_options)
+all_rows = pd.Series(True, index=responses.index)
+quick_filters = ("q2", "q1", "q5", "q6")
+selected = st.session_state.setdefault("survey_selection", {})
+
+def matching_rows(selection, skip=None):
+    candidates = all_rows.copy()
+    for key, chosen in selection.items():
+        if key != skip and chosen:
+            accepted = pd.DataFrame([option_masks[key][value] for value in chosen]).any(axis=0)
+            candidates &= accepted
+    return candidates
+
+def widget_key(key):
+    return f"survey_filter_{key}"
+
+def filter_changed(key):
+    chosen = st.session_state[widget_key(key)]
+    updated = {**st.session_state["survey_selection"], key: chosen}
+    if int(matching_rows(updated).sum()) < MIN_GROUP_SIZE:
+        st.session_state[widget_key(key)] = st.session_state["survey_selection"].get(key, [])
+        st.session_state["survey_filter_feedback"] = (
+            f"That change would leave fewer than {MIN_GROUP_SIZE} responses."
+        )
+        return
+    st.session_state["survey_selection"] = {key: values for key, values in updated.items() if values}
+
+def clear_filters():
+    st.session_state["survey_selection"] = {}
+    for key in filter_options:
+        native_key = widget_key(key)
+        if native_key in st.session_state:
+            st.session_state[native_key] = []
+    st.session_state.pop("survey_filter_feedback", None)
+
+def render_filter(key):
+    remaining = matching_rows(selected, skip=key)
+    counts = {value: int((remaining & mask).sum())
+              for value, mask in option_masks[key].items()}
+    current = selected.get(key, [])
+    available = [value for value in filter_options[key]
+                 if counts[value] >= MIN_GROUP_SIZE or value in current]
+    native_key = widget_key(key)
+    if native_key not in st.session_state:
+        st.session_state[native_key] = current
+    st.multiselect(
+        filter_labels[key], available, key=native_key,
+        placeholder="All values" if available else "No compatible values",
+        format_func=lambda value: f"{value} ({counts[value]})",
+        on_change=filter_changed, args=(key,), disabled=not available,
+    )
+
 with st.sidebar:
     st.header("Filters")
-    st.button("Reset filters", width="stretch", on_click=reset_filters)
-    with st.form("survey_filters", border=False):
-        with st.expander("Student profile", expanded=True):
-            for key, label in profiles.items():
-                values = [value for value in unique_options(data["options"][key], ["Other", "Unanswered"])
-                          if responses[key].eq(value).any()]
-                choices[key] = st.multiselect(label, values, key=f"survey_filter_{key}")
+    for key in quick_filters:
+        render_filter(key)
 
-        with st.expander("English challenges"):
-            choices["q6"] = st.multiselect(
-                "Q6 · Selected challenges",
-                unique_options(data["challenges"], ["Other", "Unanswered"]),
-                key="survey_filter_q6",
-            )
+    advanced = [key for key in filter_options if key not in quick_filters]
+    with st.expander("More filters"):
+        advanced_key = st.selectbox("Filter by", advanced, format_func=filter_labels.get,
+                                     key="survey_advanced_field")
+        render_filter(advanced_key)
+        active_advanced = [filter_labels[key] for key in advanced if key in selected]
+        if active_advanced:
+            st.caption("Active · " + " · ".join(active_advanced))
 
-        with st.expander("Academic experience ratings"):
-            for key in questions:
-                options = ["1", "2", "3", "4", "5"]
-                if responses[key].isna().any():
-                    options.append("Unanswered")
-                choices[key] = st.multiselect(f"{key.upper()} · {question_short[key]}", options,
-                                              key=f"survey_filter_{key}")
+    st.button("Clear filters", width="stretch", on_click=clear_filters, disabled=not selected)
+    feedback = st.session_state.pop("survey_filter_feedback", None)
+    if feedback:
+        st.warning(feedback)
 
-        with st.expander("Written answers"):
-            for key, label in theme_labels.items():
-                options = unique_options(data["theme_options"][key],
-                                         ["Other / no keyword match", "Unanswered"])
-                choices[key] = st.multiselect(label, options, key=f"survey_filter_{key}")
-
-        if date_bounds:
-            with st.expander("Submission dates"):
-                selected_dates = st.date_input(
-                    "Submission window", value=date_bounds, min_value=date_bounds[0],
-                    max_value=date_bounds[1], format="DD/MM/YYYY", key="survey_filter_date",
-                )
-        st.form_submit_button("Apply filters", width="stretch", type="primary")
-
-mask = pd.Series(True, index=responses.index)
-for key, selections in choices.items():
-    if not selections:
-        continue
-    if key in ("q6", "q19", "q20"):
-        allowed = set(selections)
-        mask &= responses[key].map(lambda values: bool(allowed.intersection(values)))
-    else:
-        mask &= responses[key].astype("string").fillna("Unanswered").isin(selections)
-
-active_dates = selected_dates and len(selected_dates) == 2 and tuple(selected_dates) != date_bounds
-if active_dates:
-    start, end = (date.isoformat() for date in selected_dates)
-    mask &= responses["date"].between(start, end)
-
-view = responses.loc[mask]
+view = responses.loc[matching_rows(selected)]
 n = len(view)
-selected_fields = sum(bool(values) for values in choices.values()) + int(bool(active_dates))
-scope = f"{n:,} of {len(responses):,} consented responses"
-if selected_fields:
-    scope += f" · {selected_fields} {'filter' if selected_fields == 1 else 'filters'} active"
-if n == 0:
-    st.info("No responses match these filters.")
-    st.stop()
 if n < MIN_GROUP_SIZE:
-    st.info(f"Fewer than {MIN_GROUP_SIZE} responses match. Broaden the filters to view charts.")
+    st.info(f"Charts become available with at least {MIN_GROUP_SIZE} consented responses.")
     st.stop()
+if selected:
+    st.caption(f"{n:,} of {len(responses):,} responses shown · {len(selected)} active "
+               f"{'filter' if len(selected) == 1 else 'filters'}")
 
-st.caption(scope)
 
 def show(fig, no_data):
     if fig is None:
@@ -169,7 +205,7 @@ overview, academic, compare, written = st.tabs(
     ["Overview", "Academic ratings", "Compare groups", "Written answers"]
 )
 with overview:
-    left, right = st.columns([1.55, 1])
+    left, right = st.columns([1.55, 1], gap="medium")
     with left.container(border=True):
         st.subheader("English challenges")
         show(challenge_bar(challenges) if challenge_n else None, "No challenge responses in this group.")
@@ -179,16 +215,18 @@ with overview:
         st.subheader("Self-rated English proficiency")
         levels = unique_options(data["options"]["q5"], ["Other", "Unanswered"])
         show(proficiency_donut(view["q5"], levels), "No proficiency responses in this group.")
-    left, right = st.columns([1.1, 1])
+    left, right = st.columns([1.1, 1], gap="medium")
     with left.container(border=True):
-        st.subheader("Responses over time")
-        show(response_timeline(view["date"]), "No valid submission dates in this group.")
+        st.subheader("Student profile")
+        profile_key = st.selectbox("Show distribution by", ["q2", "q1", "q3", "q4"],
+                                   format_func=profiles.get, key="profile_metric")
+        show(profile_treemap(view[profile_key]), "No profile data for this group.")
     with right.container(border=True):
         st.subheader("Challenge breakdown")
         if challenge_n:
             st.dataframe(challenges.loc[challenges["Count"].gt(0)].rename(
                 columns={"Option": "Challenge", "Count": "Students"}),
-                hide_index=True, width="stretch", height=230,
+                hide_index=True, width="stretch", height=302,
                 column_config={"Share": st.column_config.NumberColumn(format="percent")})
         else:
             st.info("No challenge responses in this group.")
