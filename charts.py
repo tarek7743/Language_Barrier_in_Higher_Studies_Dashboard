@@ -54,23 +54,37 @@ def proficiency_donut(series, ordered):
                        text=f"<b>{counts.sum()}</b><br>students", font={"size": 17})
     return styled(fig, height=322, legend=True)
 
-def profile_treemap(series):
-    counts = series.value_counts()
+def profile_pie(series, ordered):
+    counts = series.value_counts().reindex(ordered, fill_value=0)
+    counts = counts[counts.gt(0)]
     if counts.empty:
         return None
 
-    colors = ["#245C87", "#286D6B", "#526EB0", "#695498", "#A8623F", "#526577"]
+    palette = ["#245C87", "#25766E", "#536A9D", "#A56132", "#6E5796", "#546B81", "#5E7287"]
+    colors = {label: palette[i % len(palette)] for i, label in enumerate(ordered)}
     shares = counts / counts.sum()
-    fig = go.Figure(go.Treemap(
-        labels=counts.index.tolist(), parents=[""] * len(counts), values=counts.tolist(),
-        customdata=shares.tolist(), sort=False, pathbar={"visible": False},
-        marker={"colors": [colors[i % len(colors)] for i in range(len(counts))],
-                "line": {"color": "#FFFFFF", "width": 3}},
-        tiling={"pad": 3}, textfont={"color": "#FFFFFF", "size": 15},
-        texttemplate="<b>%{label}</b><br>%{value} · %{customdata:.0%}",
-        hovertemplate="%{label}<br>%{value} students · %{customdata:.1%}<extra></extra>",
+    fig = go.Figure(go.Pie(
+        labels=[f"{label} · {count:,}" for label, count in counts.items()],
+        values=counts.tolist(),
+        customdata=counts.index.tolist(),
+        sort=False,
+        direction="clockwise",
+        rotation=14,
+        marker={"colors": [colors[label] for label in counts.index],
+                "line": {"color": "#FFFFFF", "width": 2}},
+        text=[f"{share:.0%}" if share >= 0.08 else "" for share in shares],
+        textinfo="text",
+        textposition="inside",
+        insidetextorientation="horizontal",
+        textfont={"color": "white", "size": 14},
+        hovertemplate="<b>%{customdata}</b><br>%{value:,d} students · %{percent:.1%}<extra></extra>",
     ))
-    return styled(fig, height=246).update_layout(margin={"t": 1, "l": 1, "r": 1, "b": 1})
+    return styled(fig, height=288, legend=True).update_layout(
+        margin={"l": 6, "r": 6, "t": 6, "b": 58},
+        legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.05,
+                "yanchor": "top", "font": {"size": 11}, "itemsizing": "constant",
+                "itemclick": False, "itemdoubleclick": False},
+    )
 
 
 def rating_distribution(frame, questions):
