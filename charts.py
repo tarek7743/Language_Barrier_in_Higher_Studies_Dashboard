@@ -6,8 +6,8 @@ MUTED = "#53677E"
 BLUE = "#245C9A"
 TEAL = "#147C76"
 SCORES = [1, 2, 3, 4, 5]
-RATING_COLORS = ["#B94D37", "#DF916F", "#DEDCCB", "#4D9F96", "#15645E"]
-DONUT_COLORS = ["#D27646", "#75A5D0", "#285F9F", "#1D8B81", "#6C56A4", "#8895A5", "#CED6E0"]
+RATING_COLORS = ["#AD4938", "#E5AA85", "#E3E8F0", "#82B8B2", "#206F67"]
+DONUT_COLORS = ["#B96944", "#82ACD0", "#2B6599", "#268378", "#735AA3", "#8895A5", "#C7D4E2"]
 
 def styled(fig, height=320, legend=False):
     return fig.update_layout(
@@ -35,10 +35,10 @@ def challenge_bar(table):
         textposition="outside", cliponaxis=False, customdata=rows["Count"],
         hovertemplate="%{y}<br>%{customdata} students · %{x:.1f}%<extra></extra>",
     ))
-    fig.update_xaxes(range=[0, 123], tickvals=[0, 25, 50, 75, 100], ticksuffix="%",
+    fig.update_xaxes(range=[0, 119], tickvals=[0, 25, 50, 75, 100], ticksuffix="%",
                      gridcolor="#E4EBF2", fixedrange=True)
     fig.update_yaxes(automargin=True, fixedrange=True)
-    return styled(fig, height=350).update_layout(margin_r=14)
+    return styled(fig, height=322).update_layout(margin_r=14)
 
 def proficiency_donut(series, ordered):
     counts = series.value_counts().reindex(ordered, fill_value=0)
@@ -52,24 +52,26 @@ def proficiency_donut(series, ordered):
     ))
     fig.add_annotation(x=.5, y=.5, xref="paper", yref="paper", showarrow=False,
                        text=f"<b>{counts.sum()}</b><br>students", font={"size": 17})
-    return styled(fig, height=350, legend=True)
+    return styled(fig, height=322, legend=True)
 
-def response_timeline(series):
-    dates = pd.to_datetime(series[series.ne("")])
-    if dates.empty:
+def profile_treemap(series):
+    counts = series.value_counts()
+    if counts.empty:
         return None
-    by_day = dates.value_counts().sort_index()
-    all_days = pd.date_range(by_day.index.min(), by_day.index.max(), freq="D")
-    counts = by_day.reindex(all_days, fill_value=0)
-    fig = go.Figure(go.Scatter(
-        x=counts.index, y=counts, mode="lines+markers", fill="tozeroy",
-        line={"color": BLUE, "width": 3}, fillcolor="rgba(36,92,154,.13)",
-        hovertemplate="%{x|%d %b %Y}<br>%{y} responses<extra></extra>",
+
+    colors = ["#245C87", "#286D6B", "#526EB0", "#695498", "#A8623F", "#526577"]
+    shares = counts / counts.sum()
+    fig = go.Figure(go.Treemap(
+        labels=counts.index.tolist(), parents=[""] * len(counts), values=counts.tolist(),
+        customdata=shares.tolist(), sort=False, pathbar={"visible": False},
+        marker={"colors": [colors[i % len(colors)] for i in range(len(counts))],
+                "line": {"color": "#FFFFFF", "width": 3}},
+        tiling={"pad": 3}, textfont={"color": "#FFFFFF", "size": 15},
+        texttemplate="<b>%{label}</b><br>%{value} · %{customdata:.0%}",
+        hovertemplate="%{label}<br>%{value} students · %{customdata:.1%}<extra></extra>",
     ))
-    fig.update_yaxes(rangemode="tozero", dtick=1 if counts.max() < 7 else None,
-                     gridcolor="#E4EBF2", title="Responses")
-    fig.update_xaxes(tickformat="%d %b", showgrid=False)
-    return styled(fig, height=230)
+    return styled(fig, height=246).update_layout(margin={"t": 1, "l": 1, "r": 1, "b": 1})
+
 
 def rating_distribution(frame, questions):
     counts = {q: frame[q].value_counts().reindex(SCORES, fill_value=0) for q in questions}
