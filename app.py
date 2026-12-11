@@ -6,7 +6,8 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from charts import (
     challenge_bar, challenge_heatmap, mention_table, proficiency_donut,
-    profile_pie, rating_distribution, theme_lollipop,
+    proficiency_flow, profile_pie, rating_bubbles, rating_distribution,
+    support_dumbbell, theme_lollipop,
 )
 
 st.set_page_config(page_title="Language Barriers in Higher Education",
@@ -201,8 +202,8 @@ c.metric("Academic impact · 4–5", f"{impact:.0%}" if impact is not None else 
 d.metric("More practice would help · 4–5", f"{practice:.0%}" if practice is not None else "—",
          border=True, help=f"Q18 · {practice_n} valid ratings")
 
-overview, academic, compare, written = st.tabs(
-    ["Overview", "Academic ratings", "Compare groups", "Written answers"]
+overview, academic, relationships, compare, written = st.tabs(
+    ["Overview", "Academic ratings", "Relationships", "Compare groups", "Written answers"]
 )
 with overview:
     left, right = st.columns([1.55, 1], gap="medium")
@@ -248,6 +249,41 @@ with academic:
         with st.expander("View full survey statements"):
             st.dataframe([{"Question": key.upper(), "Statement": questions[key]} for key in chosen],
                          hide_index=True, width="stretch")
+
+with relationships:
+    with st.container(border=True):
+        st.subheader("Previous study medium and English proficiency")
+        medium_order = unique_options(data["options"]["q4"], ["Other"])
+        proficiency_order = unique_options(data["options"]["q5"], ["Other"])
+        show(proficiency_flow(view, medium_order, proficiency_order),
+             "No students answered both profile questions in this view.")
+        st.caption("Link width shows the number of students who reported each combination.")
+
+    left, right = st.columns(2, gap="medium")
+    with left.container(border=True):
+        st.subheader("How two ratings overlap")
+        pairs = {
+            "Speaking nervousness and discussion avoidance": ("q11", "q12"),
+            "Lecture and concept difficulty": ("q7", "q14"),
+            "Assignment writing and academic impact": ("q10", "q15"),
+        }
+        pair = st.selectbox("Statement pair", list(pairs), key="rating_pair")
+        x_key, y_key = pairs[pair]
+        show(rating_bubbles(view, x_key, y_key, question_short[x_key], question_short[y_key]),
+             "No students answered both statements in this view.")
+        st.caption("Bubble size shows the number of students with that pair of scores.")
+
+    with right.container(border=True):
+        st.subheader("University support and more practice")
+        grouping = {"all": "All students", **profiles}
+        group_key = st.selectbox("Break down by", list(grouping), format_func=grouping.get,
+                                 index=list(grouping).index("q5"), key="support_dimension")
+        group_order = unique_options(data["options"].get(group_key, []), ["Other", "Unanswered"])
+        show(support_dumbbell(view, group_key if group_key != "all" else None,
+                              group_order, MIN_GROUP_SIZE),
+             f"No group has {MIN_GROUP_SIZE} students who answered both questions in this view.")
+        st.caption("Both percentages use the same respondents within each group.")
+
 
 with compare:
     with st.container(border=True):
