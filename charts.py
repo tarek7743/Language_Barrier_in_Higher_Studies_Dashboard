@@ -1,6 +1,8 @@
 import pandas as pd
 import plotly.graph_objects as go
 
+DASHBOARD_BUILD = "9"
+
 NAVY = "#142C43"
 MUTED = "#53677E"
 BLUE = "#245C9A"
