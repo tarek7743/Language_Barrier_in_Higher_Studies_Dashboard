@@ -4,15 +4,12 @@ import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from charts import (
-    challenge_bar, challenge_heatmap, mention_table, proficiency_donut,
-    proficiency_flow, profile_pie, rating_bubbles, rating_distribution,
-    support_dumbbell, theme_lollipop,
-)
+import charts
 
 st.set_page_config(page_title="Language Barriers in Higher Education",
                    page_icon="📊", layout="wide",
                    initial_sidebar_state="expanded")
+DASHBOARD_BUILD = "9"
 MIN_GROUP_SIZE = 5
 CHART_CONFIG = {"displayModeBar": False, "scrollZoom": False}
 
@@ -38,6 +35,11 @@ st.html("""
   <p>University student survey</p>
 </div>
 """)
+
+st.sidebar.caption(f"Dashboard Build {DASHBOARD_BUILD}")
+if getattr(charts, "DASHBOARD_BUILD", None) != DASHBOARD_BUILD:
+    st.error("Install app.py and charts.py together from the same dashboard build.")
+    st.stop()
 
 try:
     encoded = st.secrets["survey"]["data"]
@@ -186,7 +188,7 @@ def rating_share(key):
     return (float(answers.ge(4).mean()), len(answers)) if len(answers) else (None, 0)
 
 challenge_labels = unique_options(data["challenges"], ["Other"])
-challenges, challenge_n = mention_table(view["q6"], challenge_labels)
+challenges, challenge_n = charts.mention_table(view["q6"], challenge_labels)
 top_count = int(challenges["Count"].max())
 leaders = challenges.loc[challenges["Count"].eq(top_count), "Option"].tolist() if top_count else []
 impact, impact_n = rating_share("q15")
@@ -206,23 +208,31 @@ overview, academic, relationships, compare, written = st.tabs(
     ["Overview", "Academic ratings", "Relationships", "Compare groups", "Written answers"]
 )
 with overview:
+    with st.container(border=True):
+        st.subheader("Previous study medium and English proficiency")
+        medium_order = unique_options(data["options"]["q4"], ["Other"])
+        proficiency_order = unique_options(data["options"]["q5"], ["Other"])
+        show(charts.proficiency_flow(view, medium_order, proficiency_order),
+             "No students answered both profile questions in this view.")
+        st.caption("Link width shows the number of students who reported each combination.")
+
     left, right = st.columns([1.55, 1], gap="medium")
     with left.container(border=True):
         st.subheader("English challenges")
-        show(challenge_bar(challenges) if challenge_n else None, "No challenge responses in this group.")
+        show(charts.challenge_bar(challenges) if challenge_n else None, "No challenge responses in this group.")
         if challenge_n:
             st.caption(f"{challenge_n} answered · Multiple selections allowed")
     with right.container(border=True):
         st.subheader("Self-rated English proficiency")
         levels = unique_options(data["options"]["q5"], ["Other", "Unanswered"])
-        show(proficiency_donut(view["q5"], levels), "No proficiency responses in this group.")
+        show(charts.proficiency_donut(view["q5"], levels), "No proficiency responses in this group.")
     left, right = st.columns([1.1, 1], gap="medium")
     with left.container(border=True):
         st.subheader("Student profile")
         profile_key = st.selectbox("Show distribution by", ["q2", "q1", "q3", "q4"],
                                    format_func=profiles.get, key="profile_metric")
         profile_order = unique_options(data["options"][profile_key], ["Other", "Unanswered"])
-        show(profile_pie(view[profile_key], profile_order), "No profile data for this group.")
+        show(charts.profile_pie(view[profile_key], profile_order), "No profile data for this group.")
     with right.container(border=True):
         st.subheader("Challenge breakdown")
         if challenge_n:
@@ -244,21 +254,13 @@ with academic:
         }
         selection = st.selectbox("Statement set", list(categories), key="rating_set")
         chosen = {key: question_short[key] for key in categories[selection]}
-        show(rating_distribution(view, chosen), "No valid ratings in this group.")
+        show(charts.rating_distribution(view, chosen), "No valid ratings in this group.")
         st.caption("Share of valid answers · 1–5 is the recorded response scale.")
         with st.expander("View full survey statements"):
             st.dataframe([{"Question": key.upper(), "Statement": questions[key]} for key in chosen],
                          hide_index=True, width="stretch")
 
 with relationships:
-    with st.container(border=True):
-        st.subheader("Previous study medium and English proficiency")
-        medium_order = unique_options(data["options"]["q4"], ["Other"])
-        proficiency_order = unique_options(data["options"]["q5"], ["Other"])
-        show(proficiency_flow(view, medium_order, proficiency_order),
-             "No students answered both profile questions in this view.")
-        st.caption("Link width shows the number of students who reported each combination.")
-
     left, right = st.columns(2, gap="medium")
     with left.container(border=True):
         st.subheader("How two ratings overlap")
@@ -269,7 +271,7 @@ with relationships:
         }
         pair = st.selectbox("Statement pair", list(pairs), key="rating_pair")
         x_key, y_key = pairs[pair]
-        show(rating_bubbles(view, x_key, y_key, question_short[x_key], question_short[y_key]),
+        show(charts.rating_bubbles(view, x_key, y_key, question_short[x_key], question_short[y_key]),
              "No students answered both statements in this view.")
         st.caption("Bubble size shows the number of students with that pair of scores.")
 
@@ -279,7 +281,7 @@ with relationships:
         group_key = st.selectbox("Break down by", list(grouping), format_func=grouping.get,
                                  index=list(grouping).index("q5"), key="support_dimension")
         group_order = unique_options(data["options"].get(group_key, []), ["Other", "Unanswered"])
-        show(support_dumbbell(view, group_key if group_key != "all" else None,
+        show(charts.support_dumbbell(view, group_key if group_key != "all" else None,
                               group_order, MIN_GROUP_SIZE),
              f"No group has {MIN_GROUP_SIZE} students who answered both questions in this view.")
         st.caption("Both percentages use the same respondents within each group.")
@@ -291,7 +293,7 @@ with compare:
         group_key = st.selectbox("Compare by", list(profiles), format_func=profiles.get,
                                  index=1, key="compare_dimension")
         group_options = unique_options(data["options"][group_key], ["Other", "Unanswered"])
-        show(challenge_heatmap(view, group_key, challenge_labels, group_options, MIN_GROUP_SIZE),
+        show(charts.challenge_heatmap(view, group_key, challenge_labels, group_options, MIN_GROUP_SIZE),
              f"No group has {MIN_GROUP_SIZE} valid challenge responses under these filters.")
         st.caption(f"Within-group percentages · Minimum {MIN_GROUP_SIZE} valid answers per group")
 
@@ -304,10 +306,10 @@ with written:
         with column.container(border=True):
             st.subheader(title)
             labels = unique_options(data["theme_options"][key], ["Other / no keyword match"])
-            table, answered = mention_table(view[key], labels)
+            table, answered = charts.mention_table(view[key], labels)
             if answered:
                 unmatched = int(table.loc[table["Option"].eq("Other / no keyword match"), "Count"].sum())
-                show(theme_lollipop(table), "No theme mentions to chart.")
+                show(charts.theme_lollipop(table), "No theme mentions to chart.")
                 st.caption(f"{answered} written answers · {unmatched} without a keyword match. "
                            "One answer can contribute to multiple themes.")
             else:
