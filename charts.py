@@ -13,15 +13,39 @@ def style(figure, height, left=15):
         legend_title_text="Rating",
     )
 
-def proficiency_chart(summary):
+def proficiency_donut(summary):
     counts = {label: count for label, count in summary["proficiency"].items() if count}
-    figure = go.Figure(go.Bar(
-        x=list(counts), y=list(counts.values()), marker_color="#376A9C",
-        text=list(counts.values()), textposition="auto",
-        hovertemplate="%{x}<br>%{y} respondents<extra></extra>",
+    if not counts:
+        return None
+
+    palette = {
+        "Beginner": "#ECAB68",
+        "Elementary": "#76A8CE",
+        "Intermediate": "#245B94",
+        "Upper-Intermediate": "#328D8B",
+        "Advanced": "#814F96",
+        "Other": "#8A94A5",
+        "Unanswered": "#CDD5E0",
+    }
+    figure = go.Figure(go.Pie(
+        labels=list(counts),
+        values=list(counts.values()),
+        hole=0.62,
+        sort=False,
+        marker={"colors": [palette.get(label, "#8A94A5") for label in counts],
+                "line": {"color": "#F5F8FC", "width": 2}},
+        textinfo="none",
+        hovertemplate="%{label}<br>%{value} respondents (%{percent})<extra></extra>",
     ))
-    figure.update_yaxes(title="Respondents", rangemode="tozero")
-    return style(figure, 330)
+    figure.add_annotation(text=f"<b>{sum(counts.values()):,}</b>", showarrow=False,
+                          x=0.5, y=0.5, xref="paper", yref="paper", font={"size": 26, "color": NAVY})
+    style(figure, 340)
+    return figure.update_layout(
+        legend={"title": {"text": ""}, "orientation": "h", "y": -0.08,
+                "x": 0.5, "xanchor": "center"},
+        margin={"l": 10, "r": 10, "t": 10, "b": 65},
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
 
 def challenge_chart(summary):
     answered = summary["challenge_answered"]
