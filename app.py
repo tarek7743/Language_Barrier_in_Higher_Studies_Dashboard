@@ -6,7 +6,7 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from charts import (
     challenge_bar, challenge_heatmap, mention_table, proficiency_donut,
-    profile_treemap, rating_distribution, theme_lollipop,
+    profile_pie, rating_distribution, theme_lollipop,
 )
 
 st.set_page_config(page_title="Language Barriers in Higher Education",
@@ -220,7 +220,8 @@ with overview:
         st.subheader("Student profile")
         profile_key = st.selectbox("Show distribution by", ["q2", "q1", "q3", "q4"],
                                    format_func=profiles.get, key="profile_metric")
-        show(profile_treemap(view[profile_key]), "No profile data for this group.")
+        profile_order = unique_options(data["options"][profile_key], ["Other", "Unanswered"])
+        show(profile_pie(view[profile_key], profile_order), "No profile data for this group.")
     with right.container(border=True):
         st.subheader("Challenge breakdown")
         if challenge_n:
